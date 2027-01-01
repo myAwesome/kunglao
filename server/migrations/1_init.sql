@@ -2,7 +2,8 @@ CREATE TABLE `word` (
   `id` int NOT NULL AUTO_INCREMENT,
   `eng` varchar(45) DEFAULT NULL,
   `meaning` tinyint DEFAULT NULL,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `eng_UNIQUE` (`eng`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE `ignore` (

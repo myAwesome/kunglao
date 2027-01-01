@@ -1,123 +1,108 @@
 'use strict';
 
-const parsingFunc = allinnerText => {
-  allinnerText = allinnerText.replace(/\W/g, ' ');
-  allinnerText = allinnerText.toLowerCase();
-  const words = (allinnerText.trim().split(/[\s,]+/));
-  return words.filter((v, i, a) => a.indexOf(v) === i);
-};
+// The file is injected on every icon click, so keep its scope private:
+// top-level constants would clash with the ones from the previous injection.
+(() => {
+  const HIGHLIGHT = 'kunglao';
+  const ERROR_ID = 'eng-help-error';
+  const SKIPPED_TAGS =
+    'script, style, noscript, textarea, template, svg, .' + HIGHLIGHT;
 
-const uniqWords = parsingFunc(document.body.innerText);
-chrome.runtime.sendMessage(null, uniqWords);
-chrome.runtime.onMessage.addListener(msg => {
-  if (msg.error) {
-    showErrorPopup();
-  } else {
-    applyCss();
-    allDescendants(document.body, msg);
-    return Promise.resolve('Dummy response to keep the console quiet');
+  const parsingFunc = allinnerText => {
+    allinnerText = allinnerText.replace(/\W/g, ' ');
+    allinnerText = allinnerText.toLowerCase();
+    const words = allinnerText.split(/\s+/).filter(Boolean);
+    return words.filter((v, i, a) => a.indexOf(v) === i);
+  };
+
+  if (!window.__engHelpContentInitialized) {
+    window.__engHelpContentInitialized = true;
+    chrome.runtime.onMessage.addListener(msg => {
+      if (msg.error) {
+        showErrorPopup();
+      } else if (Array.isArray(msg)) {
+        hideErrorPopup();
+        clearHighlights();
+        highlightWords(msg);
+      }
+    });
   }
 
-});
+  chrome.runtime.sendMessage(null, parsingFunc(document.body.innerText));
 
-function applyCss() {
-  const styles = '.kunglao { background-color: #fddbdb}';
-  const styleSheet = document.createElement('style');
-  styleSheet.innerText = styles;
-  styleSheet.setAttribute('type', 'text/css');
-  document.head.appendChild(styleSheet);
-}
-
-function allDescendants(node, msg) {
-  if (node.childNodes.length === 0) {
-    if (node.nodeName === '#text') {
-      const found = msg.some(r => node.textContent.toLowerCase()
-        .includes(r.toLowerCase()));
-      if (found) {
-        let newHtml = node.textContent;
-        const myRegexp = new RegExp(`\\b(${msg.map(r => r)
-          .join('|')})\\b`, 'gi');
-        newHtml = newHtml.replace(myRegexp, (match, odin) =>
-          `<span class="kunglao">${odin}</span>`);
-        const replacementNode = document.createElement('span');
-        replacementNode.innerHTML = newHtml;
-        node.parentNode.insertBefore(replacementNode, node);
-        node.parentNode.removeChild(node);
-      }
+  function clearHighlights() {
+    for (const node of document.querySelectorAll(`span.${HIGHLIGHT}`)) {
+      const parent = node.parentNode;
+      node.replaceWith(...node.childNodes);
+      parent.normalize();
     }
   }
 
-  for (let i = 0; i < node.childNodes.length; i++) {
-    const child = node.childNodes[i];
-    if (node.nodeName === 'SCRIPT') {
+  function highlightWords(words) {
+    if (words.length === 0) {
       return;
     }
-    allDescendants(child, msg);
+
+    const regexp = new RegExp(`\\b(${words.join('|')})\\b`, 'gi');
+    const walker =
+      document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest(SKIPPED_TAGS)) {
+        textNodes.push(walker.currentNode);
+      }
+    }
+    textNodes.forEach(node => highlightTextNode(node, regexp));
   }
-}
 
+  function highlightTextNode(node, regexp) {
+    // Splitting by a capturing group puts the matches at odd indexes
+    const parts = node.textContent.split(regexp);
+    if (parts.length === 1) {
+      return;
+    }
 
-function showErrorPopup() {
-  const html = `
-<style>
-        #overlay {
-            display: none;
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            background: #999;
-            width: 100%;
-            height: 100%;
-            opacity: 0.8;
-            z-index: 100;
-        }
+    // Build nodes instead of HTML, so page text is never parsed as markup
+    const fragment = document.createDocumentFragment();
+    parts.forEach((part, i) => {
+      if (i % 2 === 0) {
+        fragment.append(part);
+        return;
+      }
+      const span = document.createElement('span');
+      span.className = HIGHLIGHT;
+      span.textContent = part;
+      fragment.append(span);
+    });
+    node.replaceWith(fragment);
+  }
 
-        #popup {
-            display: none;
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            background: #f99;
-            width: 500px;
-            height: 100px;
-            margin-left: -250px; 
-            margin-top: -250px; 
-            z-index: 200;
-            border-radius: 10px;
-            padding: 10px;
-        }
-        #popupclose {
-            float: right;
-            padding: 10px;
-            cursor: pointer;
-        }
-        .popupcontent {
-            padding: 10px;
-        }
-    </style>
-<div id="overlay"></div>
-<div id="popup">
-    <div class="popupcontrols">
-        <span id="popupclose">X</span>
-    </div>
-    <div class="popupcontent">
-        Server stopped
-    </div>
-</div>`;
-  document.body.innerHTML += html;
-  const closePopup = document.getElementById('popupclose');
-  const overlay = document.getElementById('overlay');
-  const popup = document.getElementById('popup');
+  function hideErrorPopup() {
+    const popup = document.getElementById(ERROR_ID);
+    if (popup) {
+      popup.remove();
+    }
+  }
 
-  const showPopup = () => {
-    overlay.style.display = 'block';
-    popup.style.display = 'block';
-  };
+  function showErrorPopup() {
+    hideErrorPopup();
 
-  closePopup.onclick = function() {
-    overlay.style.display = 'none';
-    popup.style.display = 'none';
-  };
-  showPopup();
-}
+    const overlay = document.createElement('div');
+    overlay.id = ERROR_ID;
+    overlay.className = 'eng-help-error-overlay';
 
+    const popup = document.createElement('div');
+    popup.className = 'eng-help-error-popup';
+    popup.textContent = 'Server stopped';
+
+    const close = document.createElement('button');
+    close.className = 'eng-help-error-close';
+    close.type = 'button';
+    close.textContent = 'X';
+    close.addEventListener('click', hideErrorPopup);
+
+    popup.append(close);
+    overlay.append(popup);
+    document.documentElement.append(overlay);
+  }
+})();
