@@ -34,3 +34,38 @@
   background: #e24848;
   color: #fff;
 }
+
+.kunglao {
+  background-color: #fddbdb;
+}
+
+.eng-help-error-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: rgba(153, 153, 153, 0.8);
+}
+
+.eng-help-error-popup {
+  position: absolute;
+  top: 25%;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: 500px;
+  max-width: 90%;
+  min-height: 100px;
+  padding: 20px;
+  border-radius: 10px;
+  background: #f99;
+  color: #000;
+}
+
+.eng-help-error-close {
+  float: right;
+  padding: 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
